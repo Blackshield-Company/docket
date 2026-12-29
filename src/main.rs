@@ -28,7 +28,7 @@ enum Command {
     /// Show upcoming deadlines across all cases (overdue plus next N days)
     Deadlines {
         /// Days ahead to include (overdue items are always shown)
-        #[arg(long, default_value_t = 14)]
+        #[arg(long, default_value_t = 14, allow_negative_numbers = true)]
         days: i64,
     },
     /// Manage documents linked to a case
@@ -60,7 +60,7 @@ enum Command {
     /// Local reminder: overdue and due soon. Prints nothing if the board is clear.
     Remind {
         /// Days ahead of today to include. 0 = overdue and due today.
-        #[arg(long, default_value_t = 0)]
+        #[arg(long, default_value_t = 0, allow_negative_numbers = true)]
         days: i64,
         /// Also raise a desktop notification if notify-send is installed. Never uses the network.
         #[arg(long)]
@@ -149,11 +149,23 @@ enum DocCommand {
 
 fn main() -> Result<()> {
     let cli = Cli::parse();
-    if let Command::Deadline {
-        command: DeadlineCommand::Add { due, .. },
-    } = &cli.command
-    {
-        parse_date(due).context("--due must be YYYY-MM-DD")?;
+    match &cli.command {
+        Command::Deadline {
+            command: DeadlineCommand::Add { due, .. },
+        } => {
+            parse_date(due).context("--due must be YYYY-MM-DD")?;
+        }
+        Command::Case {
+            command:
+                CaseCommand::Add {
+                    defendant,
+                    pseudonym,
+                    ..
+                },
+        } if defendant.is_none() && pseudonym.is_none() => {
+            anyhow::bail!("either --defendant or --pseudonym must be provided");
+        }
+        _ => {}
     }
     let store = Store::open_default().context("could not open docket.db")?;
 
