@@ -1,7 +1,6 @@
 use anyhow::{Context, Result};
-use chrono::NaiveDate;
 use clap::{Parser, Subcommand};
-use docket::{render_pdf, Store};
+use docket::{parse_date, render_pdf, Store};
 
 #[derive(Parser)]
 #[command(
@@ -150,6 +149,12 @@ enum DocCommand {
 
 fn main() -> Result<()> {
     let cli = Cli::parse();
+    if let Command::Deadline {
+        command: DeadlineCommand::Add { due, .. },
+    } = &cli.command
+    {
+        parse_date(due).context("--due must be YYYY-MM-DD")?;
+    }
     let store = Store::open_default().context("could not open docket.db")?;
 
     match cli.command {
@@ -239,9 +244,8 @@ fn main() -> Result<()> {
                 due,
                 notes,
             } => {
+                let due = parse_date(&due).context("--due must be YYYY-MM-DD")?;
                 let case = store.find_case(&case)?;
-                let due = NaiveDate::parse_from_str(&due, "%Y-%m-%d")
-                    .context("--due must be YYYY-MM-DD")?;
                 let dl = store.add_deadline(case.id, &kind, due, notes.as_deref())?;
                 println!(
                     "Added deadline #{} ({}) due {} on case {}",

@@ -225,10 +225,14 @@ impl Store {
     ) -> Result<Deadline> {
         // Ensure the case exists.
         self.get_case_by_id(case_id)?;
+        let due_str = due_date.to_string();
+        if due_str.len() != 10 {
+            return Err(anyhow!("due date must be YYYY-MM-DD, got {due_str}"));
+        }
         self.conn.execute(
             "INSERT INTO deadlines (case_id, kind, due_date, completed, notes)
              VALUES (?1, ?2, ?3, 0, ?4)",
-            params![case_id, kind, due_date.to_string(), notes],
+            params![case_id, kind, due_str, notes],
         )?;
         let id = self.conn.last_insert_rowid();
         self.get_deadline(id)
@@ -452,6 +456,22 @@ impl Store {
             })
             .collect())
     }
+}
+
+pub fn parse_date(s: &str) -> Result<NaiveDate> {
+    let bytes = s.as_bytes();
+    let digits = |part: &[u8]| part.iter().all(|b| b.is_ascii_digit());
+    if bytes.len() != 10
+        || bytes[4] != b'-'
+        || bytes[7] != b'-'
+        || !digits(&bytes[0..4])
+        || !digits(&bytes[5..7])
+        || !digits(&bytes[8..10])
+    {
+        return Err(anyhow!("expected YYYY-MM-DD, got '{s}'"));
+    }
+    NaiveDate::parse_from_str(s, "%Y-%m-%d")
+        .with_context(|| format!("invalid date '{s}', expected YYYY-MM-DD"))
 }
 
 fn row_to_case(row: &rusqlite::Row) -> rusqlite::Result<Case> {
@@ -806,5 +826,42 @@ mod tests {
 
         let tiny = store.upcoming_deadlines_on(i64::MIN, today).unwrap();
         assert_eq!(tiny.len(), 2);
+    }
+
+    #[test]
+    fn parse_date_enforces_yyyy_mm_dd() {
+        for good in ["2024-02-29", "0001-01-01", "9999-12-31"] {
+            assert!(parse_date(good).is_ok(), "rejected {good}");
+        }
+        for bad in [
+            "2026-1-2",
+            "2026-01-2",
+            " 2026-01-02",
+            "2026- 01-02",
+            "2026-01- 2",
+            "+2026-01-02",
+            "-001-01-01",
+            "10000-01-01",
+            "2026-02-29",
+            "2026-13-01",
+            "2026-00-10",
+            "2026/01/02",
+            "2026-01-02 ",
+            "２０２６-０１-０２",
+            "",
+        ] {
+            assert!(parse_date(bad).is_err(), "accepted {bad:?}");
+        }
+    }
+
+    #[test]
+    fn deadlines_require_four_digit_years_for_text_ordering() {
+        let store = Store::open_memory().unwrap();
+        let case = add_test_case(&store, "CR-2026-930");
+        for year in [-1, 10_000] {
+            let date = NaiveDate::from_ymd_opt(year, 1, 1).unwrap();
+            assert!(store.add_deadline(case.id, "trial", date, None).is_err());
+        }
+        assert!(store.deadlines_for_case(case.id).unwrap().is_empty());
     }
 }

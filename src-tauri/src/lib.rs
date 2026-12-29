@@ -1,7 +1,6 @@
 //! Docket desktop. Same local store as the CLI. Nothing leaves the machine.
 
-use chrono::NaiveDate;
-use docket::{render_pdf, Case, Deadline, Document, Store};
+use docket::{parse_date, render_pdf, Case, Deadline, Document, Store};
 use serde::Serialize;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -105,7 +104,7 @@ fn add_deadline(
     due_date: String,
     notes: Option<String>,
 ) -> Result<Deadline, String> {
-    let due = NaiveDate::parse_from_str(due_date.trim(), "%Y-%m-%d")
+    let due = parse_date(due_date.trim())
         .map_err(|_| format!("due date must be YYYY-MM-DD, got {due_date}"))?;
     let desk = lock(&state)?;
     desk.store
