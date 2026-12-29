@@ -367,6 +367,38 @@ fn search_literal_wildcards_scope_and_sorting() {
 }
 
 #[test]
+fn documents_order_and_isolation_across_cases() {
+    let store = Store::open_memory().unwrap();
+    let a = store
+        .add_case("CR-DOC-A", Some("A"), None, "", None, None)
+        .unwrap();
+    let b = store
+        .add_case("CR-DOC-B", Some("B"), None, "", None, None)
+        .unwrap();
+
+    let d1 = store
+        .add_document(a.id, "discovery", "first.pdf", Some("initial"))
+        .unwrap();
+    let d2 = store
+        .add_document(a.id, "motion", "second.pdf", None)
+        .unwrap();
+    let d3 = store
+        .add_document(b.id, "other", "b-only.pdf", None)
+        .unwrap();
+
+    assert_eq!(d1.added_date.len(), 10);
+    assert!(parse_date(&d1.added_date).is_ok());
+    assert_eq!(d1.notes.as_deref(), Some("initial"));
+    assert_eq!(d2.notes, None);
+
+    let docs_a = store.documents_for_case(a.id).unwrap();
+    assert_eq!(docs_a, vec![d1, d2]);
+    assert!(docs_a[0].id < docs_a[1].id);
+    assert_eq!(store.documents_for_case(b.id).unwrap(), vec![d3]);
+    assert!(store.documents_for_case(987654).unwrap().is_empty());
+}
+
+#[test]
 fn export_summary_minimal_exact_layout_and_lookup_forms() {
     let store = Store::open_memory().unwrap();
     let case = store

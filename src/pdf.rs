@@ -289,12 +289,16 @@ mod tests {
                 "stream {content_id} length mismatch"
             );
 
-            if i == 0 {
-                assert!(stream_str.contains("(Line 000 \\(case\\) \\\\ notes) Tj T*\n"));
-            }
-            if i == page_count - 1 {
-                assert!(stream_str.contains("(Line 119 \\(case\\) \\\\ notes) Tj T*\n"));
-            }
+            let first_line_on_page = i * 52;
+            let last_line_on_page = ((i + 1) * 52).min(120) - 1;
+            assert!(stream_str.contains(&format!(
+                "(Line {first_line_on_page:03} \\(case\\) \\\\ notes) Tj T*\n"
+            )));
+            assert!(stream_str.contains(&format!(
+                "(Line {last_line_on_page:03} \\(case\\) \\\\ notes) Tj T*\n"
+            )));
+            let tj_count = stream_str.matches(") Tj T*\n").count();
+            assert_eq!(tj_count, last_line_on_page - first_line_on_page + 1);
         }
     }
 
