@@ -103,7 +103,7 @@ fn page_stream(lines: &[String]) -> String {
 
 fn wrap_lines(text: &str) -> Vec<String> {
     let mut lines = Vec::new();
-    for raw in text.split('\n') {
+    for raw in text.lines() {
         let ascii = to_pdf_text(raw);
         if ascii.is_empty() {
             lines.push(String::new());
@@ -172,5 +172,29 @@ mod tests {
             .parse()
             .unwrap();
         assert_eq!(&pdf[xref_at..xref_at + 4], b"xref");
+    }
+
+    #[test]
+    fn pdf_trailing_newline_does_not_create_blank_page() {
+        let lines: Vec<String> = (0..52).map(|i| format!("line {i:02}")).collect();
+        let text = format!("{}\n", lines.join("\n"));
+        let pdf = render_pdf(&text);
+        let raw = String::from_utf8_lossy(&pdf);
+        assert!(raw.contains("/Count 1 >>"), "{raw}");
+        assert_eq!(raw.matches("/Type /Page /Parent").count(), 1);
+
+        let two_pages = render_pdf(&format!("{text}line 53\n"));
+        let raw_two = String::from_utf8_lossy(&two_pages);
+        assert!(raw_two.contains("/Count 2 >>"), "{raw_two}");
+        assert_eq!(raw_two.matches("/Type /Page /Parent").count(), 2);
+    }
+
+    #[test]
+    fn pdf_crlf_does_not_emit_question_marks() {
+        let pdf = render_pdf("DOCKET\r\nDefendant: Client J.D.\r\n");
+        let raw = String::from_utf8_lossy(&pdf);
+        assert!(raw.contains("(DOCKET) Tj"), "{raw}");
+        assert!(raw.contains("(Defendant: Client J.D.) Tj"), "{raw}");
+        assert!(!raw.contains("?"), "{raw}");
     }
 }
