@@ -354,3 +354,118 @@ fn main() -> Result<()> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cli_default_day_windows_and_notify_flag() {
+        match Cli::try_parse_from(["docket", "deadlines"])
+            .unwrap()
+            .command
+        {
+            Command::Deadlines { days } => assert_eq!(days, 14),
+            _ => panic!("expected deadlines command"),
+        }
+        match Cli::try_parse_from(["docket", "remind"]).unwrap().command {
+            Command::Remind { days, notify } => {
+                assert_eq!(days, 0);
+                assert!(!notify);
+            }
+            _ => panic!("expected remind command"),
+        }
+        match Cli::try_parse_from(["docket", "remind", "--notify"])
+            .unwrap()
+            .command
+        {
+            Command::Remind { days, notify } => {
+                assert_eq!(days, 0);
+                assert!(notify);
+            }
+            _ => panic!("expected remind command"),
+        }
+    }
+
+    #[test]
+    fn cli_case_list_status_values_are_strict() {
+        match Cli::try_parse_from(["docket", "case", "list"])
+            .unwrap()
+            .command
+        {
+            Command::Case {
+                command: CaseCommand::List { status },
+            } => assert_eq!(status, None),
+            _ => panic!("expected case list"),
+        }
+        for good in ["open", "closed"] {
+            match Cli::try_parse_from(["docket", "case", "list", "--status", good])
+                .unwrap()
+                .command
+            {
+                Command::Case {
+                    command: CaseCommand::List { status },
+                } => assert_eq!(status.as_deref(), Some(good)),
+                _ => panic!("expected case list"),
+            }
+        }
+        for bad in ["pending", "OPEN", ""] {
+            assert!(
+                Cli::try_parse_from(["docket", "case", "list", "--status", bad]).is_err(),
+                "accepted status {bad:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn cli_required_options_and_value_types() {
+        let missing_required: Vec<Vec<&str>> = vec![
+            vec!["docket", "case", "add"],
+            vec![
+                "docket", "deadline", "add", "--case", "CR-1", "--kind", "trial",
+            ],
+            vec![
+                "docket",
+                "deadline",
+                "add",
+                "--case",
+                "CR-1",
+                "--due",
+                "2026-10-02",
+            ],
+            vec!["docket", "doc", "add", "--case", "CR-1", "--kind", "motion"],
+            vec!["docket", "export"],
+            vec!["docket", "deadline", "done", "not-a-number"],
+            vec!["docket"],
+        ];
+        for args in missing_required {
+            assert!(Cli::try_parse_from(&args).is_err(), "accepted {args:?}");
+        }
+    }
+
+    #[test]
+    fn cli_export_accepts_both_out_and_pdf_paths() {
+        let cli = Cli::try_parse_from([
+            "docket",
+            "export",
+            "CR-1",
+            "--out",
+            "summary.txt",
+            "--pdf",
+            "summary.pdf",
+        ])
+        .unwrap();
+        match cli.command {
+            Command::Export {
+                id_or_number,
+                out,
+                pdf,
+            } => {
+                assert_eq!(id_or_number, "CR-1");
+                assert_eq!(out, Some(std::path::PathBuf::from("summary.txt")));
+                assert_eq!(pdf, Some(std::path::PathBuf::from("summary.pdf")));
+            }
+            _ => panic!("expected export command"),
+        }
+    }
+}

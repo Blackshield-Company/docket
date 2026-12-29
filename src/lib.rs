@@ -864,4 +864,147 @@ mod tests {
         }
         assert!(store.deadlines_for_case(case.id).unwrap().is_empty());
     }
+
+    #[test]
+    fn upcoming_deadlines_on_exact_window_ties_and_due_today() {
+        let store = Store::open_memory().unwrap();
+        let case = add_test_case(&store, "CR-2026-940");
+        let today = NaiveDate::from_ymd_opt(2026, 6, 15).unwrap();
+        let ymd = |m, d| NaiveDate::from_ymd_opt(2026, m, d).unwrap();
+
+        let completed_past = store
+            .add_deadline(case.id, "completed_past", ymd(6, 10), None)
+            .unwrap();
+        store.complete_deadline(completed_past.id).unwrap();
+        store
+            .add_deadline(case.id, "past", ymd(6, 14), None)
+            .unwrap();
+        store
+            .add_deadline(case.id, "today", ymd(6, 15), None)
+            .unwrap();
+        store
+            .add_deadline(case.id, "plus_1_first", ymd(6, 16), None)
+            .unwrap();
+        store
+            .add_deadline(case.id, "plus_1_second", ymd(6, 16), None)
+            .unwrap();
+        store
+            .add_deadline(case.id, "plus_7", ymd(6, 22), None)
+            .unwrap();
+        store
+            .add_deadline(case.id, "plus_8", ymd(6, 23), None)
+            .unwrap();
+
+        let day0 = store.upcoming_deadlines_on(0, today).unwrap();
+        assert_eq!(
+            day0.iter()
+                .map(|u| u.deadline.kind.as_str())
+                .collect::<Vec<_>>(),
+            ["past", "today"]
+        );
+        assert!(day0[0].overdue);
+        assert!(!day0[1].overdue, "deadline due today is not overdue");
+
+        let day1 = store.upcoming_deadlines_on(1, today).unwrap();
+        assert_eq!(
+            day1.iter()
+                .map(|u| u.deadline.kind.as_str())
+                .collect::<Vec<_>>(),
+            ["past", "today", "plus_1_first", "plus_1_second"]
+        );
+        assert!(day1.windows(2).all(|w| w[0].deadline.id < w[1].deadline.id));
+        assert!(day1[2..].iter().all(|u| !u.overdue));
+
+        let day7 = store.upcoming_deadlines_on(7, today).unwrap();
+        assert_eq!(day7.len(), 5);
+        assert_eq!(day7.last().unwrap().deadline.kind, "plus_7");
+        assert!(day7.iter().all(|u| u.deadline.kind != "plus_8"));
+    }
+
+    #[test]
+    fn upcoming_deadlines_on_clamps_horizon_at_max_four_digit_year() {
+        let store = Store::open_memory().unwrap();
+        let case = add_test_case(&store, "CR-2026-950");
+        let today = NaiveDate::from_ymd_opt(9999, 12, 30).unwrap();
+
+        store
+            .add_deadline(
+                case.id,
+                "past",
+                NaiveDate::from_ymd_opt(9999, 12, 29).unwrap(),
+                None,
+            )
+            .unwrap();
+        store.add_deadline(case.id, "today", today, None).unwrap();
+        store
+            .add_deadline(
+                case.id,
+                "max_date",
+                NaiveDate::from_ymd_opt(9999, 12, 31).unwrap(),
+                None,
+            )
+            .unwrap();
+
+        for days in [10, i64::MAX] {
+            let upcoming = store.upcoming_deadlines_on(days, today).unwrap();
+            assert_eq!(upcoming.len(), 3, "days={days}");
+            assert!(upcoming[0].overdue);
+            assert!(!upcoming[1].overdue);
+            assert_eq!(upcoming[2].deadline.due_date, "9999-12-31");
+            assert!(!upcoming[2].overdue);
+        }
+    }
+
+    #[test]
+    fn parse_date_century_leap_day_and_format_boundaries() {
+        for good in [
+            "2000-02-29",
+            "2400-02-29",
+            "2028-02-29",
+            "2026-04-30",
+            "2026-12-31",
+        ] {
+            assert!(parse_date(good).is_ok(), "rejected {good}");
+        }
+        for bad in [
+            "1900-02-29",
+            "2100-02-29",
+            "2027-02-29",
+            "2026-04-31",
+            "2026-06-31",
+            "2026-01-00",
+            "2026-01-32",
+            "2026-01-02\n",
+            "2026-01-02\t",
+            "2026-01-02\0",
+            "2026-2-02",
+            "2026-02-2",
+        ] {
+            assert!(parse_date(bad).is_err(), "accepted {bad:?}");
+        }
+
+        for bad in ["2026/01/02", "2026-02-30"] {
+            let msg = parse_date(bad).unwrap_err().to_string();
+            assert!(msg.contains(bad) && msg.contains("YYYY-MM-DD"), "{msg}");
+        }
+    }
+
+    #[test]
+    fn add_deadline_accepts_min_and_max_four_digit_years() {
+        let store = Store::open_memory().unwrap();
+        let case = add_test_case(&store, "CR-2026-960");
+        let min = store
+            .add_deadline(case.id, "min_year", parse_date("0001-01-01").unwrap(), None)
+            .unwrap();
+        let max = store
+            .add_deadline(case.id, "max_year", parse_date("9999-12-31").unwrap(), None)
+            .unwrap();
+        assert_eq!(min.due_date, "0001-01-01");
+        assert_eq!(max.due_date, "9999-12-31");
+
+        let ordered = store.deadlines_for_case(case.id).unwrap();
+        assert_eq!(ordered.len(), 2);
+        assert_eq!(ordered[0].due_date, "0001-01-01");
+        assert_eq!(ordered[1].due_date, "9999-12-31");
+    }
 }
