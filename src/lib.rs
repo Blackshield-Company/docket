@@ -273,8 +273,14 @@ impl Store {
     /// deadline (due before today) plus uncompleted deadlines due within
     /// the next `days` days, sorted by due date.
     pub fn upcoming_deadlines(&self, days: i64) -> Result<Vec<UpcomingDeadline>> {
-        let today = Local::now().date_naive();
-        let horizon = today + Duration::days(days);
+        self.upcoming_deadlines_on(days, Local::now().date_naive())
+    }
+
+    fn upcoming_deadlines_on(&self, days: i64, today: NaiveDate) -> Result<Vec<UpcomingDeadline>> {
+        let max_horizon = NaiveDate::from_ymd_opt(9999, 12, 31).expect("9999-12-31 is valid");
+        let horizon = Duration::try_days(days.max(0))
+            .and_then(|delta| today.checked_add_signed(delta))
+            .map_or(max_horizon, |date| date.min(max_horizon));
         let mut stmt = self.conn.prepare(
             "SELECT d.id, d.case_id, d.kind, d.due_date, d.completed, d.notes,
                     c.case_number, c.defendant_name
@@ -775,5 +781,30 @@ mod tests {
         let wildcards = store.search("50%_off").unwrap();
         assert_eq!(wildcards.len(), 1);
         assert_eq!(wildcards[0].case_number, "CR-2026-601");
+    }
+
+    #[test]
+    fn upcoming_deadlines_handles_negative_and_huge_windows() {
+        let store = Store::open_memory().unwrap();
+        let case = add_test_case(&store, "CR-2026-920");
+        let today = NaiveDate::from_ymd_opt(2026, 6, 15).unwrap();
+        store
+            .add_deadline(case.id, "arraignment", today - Duration::days(5), None)
+            .unwrap();
+        store.add_deadline(case.id, "hearing", today, None).unwrap();
+        store
+            .add_deadline(case.id, "trial", today + Duration::days(10), None)
+            .unwrap();
+
+        let negative = store.upcoming_deadlines_on(-5, today).unwrap();
+        assert_eq!(negative.len(), 2);
+        assert!(negative[0].overdue);
+        assert!(!negative[1].overdue);
+
+        let huge = store.upcoming_deadlines_on(i64::MAX, today).unwrap();
+        assert_eq!(huge.len(), 3);
+
+        let tiny = store.upcoming_deadlines_on(i64::MIN, today).unwrap();
+        assert_eq!(tiny.len(), 2);
     }
 }
