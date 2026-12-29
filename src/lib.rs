@@ -344,7 +344,11 @@ impl Store {
 
     /// Search case numbers, defendant names, charges, and notes.
     pub fn search(&self, term: &str) -> Result<Vec<Case>> {
-        let pattern = format!("%{}%", term.replace('%', "\\%").replace('_', "\\_"));
+        let escaped = term
+            .replace('\\', "\\\\")
+            .replace('%', "\\%")
+            .replace('_', "\\_");
+        let pattern = format!("%{escaped}%");
         let mut stmt = self.conn.prepare(
             "SELECT id, case_number, defendant_name, charges, court, status, opened_date, notes
              FROM cases
@@ -731,5 +735,45 @@ mod tests {
         assert!(lines[1].contains("hearing"));
         assert!(!lines.iter().any(|line| line.contains("filing")));
         assert!(!lines.iter().any(|line| line.contains("trial")));
+    }
+
+    #[test]
+    fn search_treats_backslashes_literally() {
+        let store = Store::open_memory().unwrap();
+        store
+            .add_case(
+                "CR-2026-601",
+                Some("Smith\\Jones"),
+                None,
+                "burglary",
+                None,
+                Some("50%_off"),
+            )
+            .unwrap();
+        store
+            .add_case(
+                "CR-2026-602",
+                Some("SmithJones"),
+                None,
+                "theft",
+                None,
+                Some("50Xoff"),
+            )
+            .unwrap();
+
+        let hits = store.search("Smith\\Jones").unwrap();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].case_number, "CR-2026-601");
+
+        let trailing = store.search("Smith\\").unwrap();
+        assert_eq!(trailing.len(), 1);
+        assert_eq!(trailing[0].case_number, "CR-2026-601");
+
+        let mixed = store.search("\\%").unwrap();
+        assert_eq!(mixed.len(), 0);
+
+        let wildcards = store.search("50%_off").unwrap();
+        assert_eq!(wildcards.len(), 1);
+        assert_eq!(wildcards[0].case_number, "CR-2026-601");
     }
 }
