@@ -56,7 +56,7 @@ fn case_view(state: tauri::State<'_, Mutex<Desk>>, id: i64) -> Result<CaseView, 
         .map_err(|e| e.to_string())?;
     let summary = desk
         .store
-        .export_summary(&case.case_number)
+        .export_summary_by_id(id)
         .map_err(|e| e.to_string())?;
     Ok(CaseView {
         case,
@@ -92,7 +92,7 @@ fn add_case(
 fn close_case(state: tauri::State<'_, Mutex<Desk>>, id: i64) -> Result<Case, String> {
     let desk = lock(&state)?;
     desk.store
-        .close_case(&id.to_string())
+        .close_case_by_id(id)
         .map_err(|e| e.to_string())
 }
 
@@ -139,7 +139,7 @@ fn save_pdf(state: tauri::State<'_, Mutex<Desk>>, id: i64) -> Result<String, Str
     let case = desk.store.get_case_by_id(id).map_err(|e| e.to_string())?;
     let summary = desk
         .store
-        .export_summary(&case.case_number)
+        .export_summary_by_id(id)
         .map_err(|e| e.to_string())?;
     let dir = desk
         .db_path

@@ -5,7 +5,7 @@
 
 use anyhow::{anyhow, Context, Result};
 use chrono::{Duration, Local, NaiveDate};
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
@@ -189,35 +189,65 @@ impl Store {
             .with_context(|| format!("no case with id {id}"))
     }
 
-    /// Resolve a case number or ID to a case. Case numbers take precedence.
+    /// Resolve an ID or case number to a case, rejecting cross-case ambiguity.
     pub fn find_case(&self, id_or_number: &str) -> Result<Case> {
-        let by_number = self.conn.query_row(
-            "SELECT id, case_number, defendant_name, charges, court, status, opened_date, notes
-             FROM cases WHERE case_number = ?1",
-            params![id_or_number],
-            row_to_case,
-        );
-        match by_number {
-            Ok(case) => return Ok(case),
-            Err(rusqlite::Error::QueryReturnedNoRows) => {}
-            Err(e) => return Err(e.into()),
+        let by_id = |id: i64| {
+            self.conn
+                .query_row(
+                    "SELECT id, case_number, defendant_name, charges, court, status, opened_date, notes
+                     FROM cases WHERE id = ?1",
+                    params![id],
+                    row_to_case,
+                )
+                .optional()
+        };
+        if let Some(id) = id_or_number.strip_prefix("id:") {
+            let case = id.parse::<i64>().ok().map(by_id).transpose()?.flatten();
+            return case.ok_or_else(|| anyhow!("no case matching '{id_or_number}'"));
         }
-        if let Ok(id) = id_or_number.parse::<i64>() {
-            if let Ok(case) = self.get_case_by_id(id) {
-                return Ok(case);
-            }
+
+        let by_number = self
+            .conn
+            .query_row(
+                "SELECT id, case_number, defendant_name, charges, court, status, opened_date, notes
+                 FROM cases WHERE case_number = ?1",
+                params![id_or_number],
+                row_to_case,
+            )
+            .optional()?;
+        let by_id = id_or_number
+            .parse::<i64>()
+            .ok()
+            .map(by_id)
+            .transpose()?
+            .flatten();
+
+        match (by_number, by_id) {
+            (Some(number_case), Some(id_case)) if number_case.id != id_case.id => Err(anyhow!(
+                "ambiguous case reference '{id_or_number}': case #{} (case number '{}') and case #{} (case number '{}'); use 'id:N' to select by internal ID",
+                number_case.id,
+                number_case.case_number,
+                id_case.id,
+                id_case.case_number
+            )),
+            (Some(case), _) => Ok(case),
+            (None, Some(case)) => Ok(case),
+            (None, None) => Err(anyhow!("no case matching '{id_or_number}'")),
         }
-        Err(anyhow!("no case matching '{id_or_number}'"))
     }
 
     /// Mark a case closed.
     pub fn close_case(&self, id_or_number: &str) -> Result<Case> {
         let case = self.find_case(id_or_number)?;
+        self.close_case_by_id(case.id)
+    }
+
+    pub fn close_case_by_id(&self, id: i64) -> Result<Case> {
         self.conn.execute(
             "UPDATE cases SET status = 'closed' WHERE id = ?1",
-            params![case.id],
+            params![id],
         )?;
-        self.get_case_by_id(case.id)
+        self.get_case_by_id(id)
     }
 
     pub fn add_deadline(
@@ -384,6 +414,11 @@ impl Store {
     /// Completed deadlines are never marked overdue.
     pub fn export_summary(&self, id_or_number: &str) -> Result<String> {
         let case = self.find_case(id_or_number)?;
+        self.export_summary_by_id(case.id)
+    }
+
+    pub fn export_summary_by_id(&self, id: i64) -> Result<String> {
+        let case = self.get_case_by_id(id)?;
         let today = Local::now().date_naive();
         let deadlines = self.deadlines_for_case(case.id)?;
         let docs = self.documents_for_case(case.id)?;

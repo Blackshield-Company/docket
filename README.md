@@ -70,6 +70,8 @@ docket remind --days 3        # plus the next 3 days
 docket remind --notify        # desktop popup if notify-send exists; still no network
 ```
 
+Use `id:N` (for example, `id:2`) to select a case only by internal ID when a reference is ambiguous.
+
 Desktop window, same core, no network. The window keeps its own database under the app data folder and shows that path. It does not read the CLI's `docket.db` in the current directory.
 
 ```sh

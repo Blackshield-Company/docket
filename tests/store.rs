@@ -106,7 +106,7 @@ fn find_case_fallback_and_missing_errors() {
 }
 
 #[test]
-fn find_case_numeric_case_number_beats_other_internal_id() {
+fn find_case_numeric_case_number_conflicts_with_other_internal_id() {
     let store = Store::open_memory().unwrap();
     let case_a = store
         .add_case("2", Some("Case A"), None, "", None, None)
@@ -117,22 +117,77 @@ fn find_case_numeric_case_number_beats_other_internal_id() {
     assert_eq!(case_a.id, 1);
     assert_eq!(case_b.id, 2);
 
-    assert_eq!(store.find_case("2").unwrap(), case_a);
+    let err = store.find_case("2").unwrap_err().to_string();
+    assert!(err.contains("ambiguous"), "{err}");
+    for expected in [
+        "case #1",
+        "case number '2'",
+        "case #2",
+        "case number 'CR-B'",
+    ] {
+        assert!(err.contains(expected), "missing {expected:?} in {err}");
+    }
     assert!(store
         .export_summary("2")
-        .unwrap()
-        .starts_with("DOCKET — 2\n"));
-
-    let closed = store.close_case("2").unwrap();
-    assert_eq!(closed.id, case_a.id);
-    assert_eq!(closed.case_number, "2");
-    assert_eq!(closed.status, "closed");
+        .unwrap_err()
+        .to_string()
+        .contains("ambiguous"));
+    assert!(store
+        .close_case("2")
+        .unwrap_err()
+        .to_string()
+        .contains("ambiguous"));
+    assert_eq!(store.get_case_by_id(case_a.id).unwrap().status, "open");
     assert_eq!(store.get_case_by_id(case_b.id).unwrap().status, "open");
 
     let case_c = store
         .add_case("CR-C", Some("Case C"), None, "", None, None)
         .unwrap();
     assert_eq!(store.find_case(&case_c.id.to_string()).unwrap(), case_c);
+}
+
+#[test]
+fn find_case_same_case_matching_number_and_id_resolves() {
+    let store = Store::open_memory().unwrap();
+    let case = store
+        .add_case("1", Some("Case A"), None, "", None, None)
+        .unwrap();
+    assert_eq!(case.id, 1);
+    assert_eq!(store.find_case("1").unwrap(), case);
+}
+
+#[test]
+fn find_case_explicit_id_selector_resolves_ambiguous_references() {
+    let store = Store::open_memory().unwrap();
+    let case_a = store
+        .add_case("2", Some("Case A"), None, "", None, None)
+        .unwrap();
+    let case_b = store
+        .add_case("CR-B", Some("Case B"), None, "", None, None)
+        .unwrap();
+
+    assert_eq!(store.find_case("id:1").unwrap(), case_a);
+    assert_eq!(store.find_case("id:2").unwrap(), case_b);
+}
+
+#[test]
+fn by_id_close_and_export_ignore_conflicting_case_number() {
+    let store = Store::open_memory().unwrap();
+    let case_a = store
+        .add_case("2", Some("Case A"), None, "", None, None)
+        .unwrap();
+    let case_b = store
+        .add_case("CR-B", Some("Case B"), None, "", None, None)
+        .unwrap();
+    assert_eq!(case_a.case_number, case_b.id.to_string());
+
+    let summary = store.export_summary_by_id(case_b.id).unwrap();
+    assert!(summary.starts_with("DOCKET — CR-B\nDefendant: Case B\n"));
+
+    let closed = store.close_case_by_id(case_b.id).unwrap();
+    assert_eq!(closed.id, case_b.id);
+    assert_eq!(closed.status, "closed");
+    assert_eq!(store.get_case_by_id(case_a.id).unwrap().status, "open");
 }
 
 #[test]

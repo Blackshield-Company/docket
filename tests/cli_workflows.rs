@@ -451,20 +451,35 @@ fn database_is_created_in_working_directory_and_shared_across_runs() {
 }
 
 #[test]
-fn close_and_show_numeric_case_number_beats_internal_id() {
+fn ambiguous_numeric_reference_fails_without_closing_a_case() {
     let dir = TestDir::new();
     dir.ok_stdout(&["case", "add", "--number", "2", "--defendant", "Case A"]);
     dir.ok_stdout(&["case", "add", "--number", "CR-B", "--defendant", "Case B"]);
 
-    let show = dir.ok_stdout(&["case", "show", "2"]);
-    assert!(show.contains("Case #1 — 2\n"), "{show}");
-    assert!(show.contains("Defendant: Case A"), "{show}");
+    let err = dir.err_stderr(&["case", "show", "2"]);
+    assert!(err.contains("ambiguous"), "{err}");
+    for expected in [
+        "case #1",
+        "case number '2'",
+        "case #2",
+        "case number 'CR-B'",
+    ] {
+        assert!(err.contains(expected), "missing {expected:?} in {err}");
+    }
 
-    let export = dir.ok_stdout(&["export", "2"]);
-    assert!(export.starts_with("DOCKET — 2\n"), "{export}");
+    let err = dir.err_stderr(&["export", "2"]);
+    assert!(err.contains("ambiguous"), "{err}");
 
-    assert_eq!(dir.ok_stdout(&["close", "2"]), "Closed case #1 (2)\n");
+    let close = dir.run(&["close", "2"]);
+    assert!(!close.status.success());
+    assert!(close.stdout.is_empty());
+    let err = String::from_utf8_lossy(&close.stderr);
+    assert!(err.contains("ambiguous"), "{err}");
+
     let open = dir.ok_stdout(&["case", "list", "--status", "open"]);
-    assert!(open.contains("CR-B"), "{open}");
-    assert!(!open.contains("Case A"), "{open}");
+    assert!(open.contains("Case A") && open.contains("Case B"), "{open}");
+    assert_eq!(
+        dir.ok_stdout(&["case", "list", "--status", "closed"]),
+        "No cases found.\n"
+    );
 }

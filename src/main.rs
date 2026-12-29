@@ -43,12 +43,12 @@ enum Command {
     },
     /// Close a case
     Close {
-        /// Case ID or case number
+        /// Case ID or case number (use id:N to select only by internal ID)
         id_or_number: String,
     },
     /// Write a plain-text case summary for court
     Export {
-        /// Case ID or case number
+        /// Case ID or case number (use id:N to select only by internal ID)
         id_or_number: String,
         /// Write to this file instead of stdout
         #[arg(long)]
@@ -99,7 +99,7 @@ enum CaseCommand {
     },
     /// Show a case with its deadlines and documents
     Show {
-        /// Case ID or case number
+        /// Case ID or case number (use id:N to select only by internal ID)
         id_or_number: String,
     },
 }
@@ -108,7 +108,7 @@ enum CaseCommand {
 enum DeadlineCommand {
     /// Add a deadline to a case
     Add {
-        /// Case ID or case number
+        /// Case ID or case number (use id:N to select only by internal ID)
         #[arg(long)]
         case: String,
         /// Kind (e.g. arraignment, discovery_cutoff, pretrial, trial, filing)
@@ -132,7 +132,7 @@ enum DeadlineCommand {
 enum DocCommand {
     /// Register a document for a case
     Add {
-        /// Case ID or case number
+        /// Case ID or case number (use id:N to select only by internal ID)
         #[arg(long)]
         case: String,
         /// Kind (discovery, motion, correspondence, other)
