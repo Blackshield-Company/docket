@@ -189,21 +189,25 @@ impl Store {
             .with_context(|| format!("no case with id {id}"))
     }
 
-    /// Resolve an ID or case number to a case.
+    /// Resolve a case number or ID to a case. Case numbers take precedence.
     pub fn find_case(&self, id_or_number: &str) -> Result<Case> {
+        let by_number = self.conn.query_row(
+            "SELECT id, case_number, defendant_name, charges, court, status, opened_date, notes
+             FROM cases WHERE case_number = ?1",
+            params![id_or_number],
+            row_to_case,
+        );
+        match by_number {
+            Ok(case) => return Ok(case),
+            Err(rusqlite::Error::QueryReturnedNoRows) => {}
+            Err(e) => return Err(e.into()),
+        }
         if let Ok(id) = id_or_number.parse::<i64>() {
             if let Ok(case) = self.get_case_by_id(id) {
                 return Ok(case);
             }
         }
-        self.conn
-            .query_row(
-                "SELECT id, case_number, defendant_name, charges, court, status, opened_date, notes
-                 FROM cases WHERE case_number = ?1",
-                params![id_or_number],
-                row_to_case,
-            )
-            .with_context(|| format!("no case matching '{id_or_number}'"))
+        Err(anyhow!("no case matching '{id_or_number}'"))
     }
 
     /// Mark a case closed.

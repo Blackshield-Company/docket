@@ -106,6 +106,36 @@ fn find_case_fallback_and_missing_errors() {
 }
 
 #[test]
+fn find_case_numeric_case_number_beats_other_internal_id() {
+    let store = Store::open_memory().unwrap();
+    let case_a = store
+        .add_case("2", Some("Case A"), None, "", None, None)
+        .unwrap();
+    let case_b = store
+        .add_case("CR-B", Some("Case B"), None, "", None, None)
+        .unwrap();
+    assert_eq!(case_a.id, 1);
+    assert_eq!(case_b.id, 2);
+
+    assert_eq!(store.find_case("2").unwrap(), case_a);
+    assert!(store
+        .export_summary("2")
+        .unwrap()
+        .starts_with("DOCKET — 2\n"));
+
+    let closed = store.close_case("2").unwrap();
+    assert_eq!(closed.id, case_a.id);
+    assert_eq!(closed.case_number, "2");
+    assert_eq!(closed.status, "closed");
+    assert_eq!(store.get_case_by_id(case_b.id).unwrap().status, "open");
+
+    let case_c = store
+        .add_case("CR-C", Some("Case C"), None, "", None, None)
+        .unwrap();
+    assert_eq!(store.find_case(&case_c.id.to_string()).unwrap(), case_c);
+}
+
+#[test]
 fn list_cases_ordering_status_filter_and_close_idempotency() {
     let store = Store::open_memory().unwrap();
     let c300 = store

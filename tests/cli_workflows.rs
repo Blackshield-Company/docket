@@ -449,3 +449,22 @@ fn database_is_created_in_working_directory_and_shared_across_runs() {
     assert!(inner_list.contains("CR-INNER"), "{inner_list}");
     assert!(!inner_list.contains("No cases found."), "{inner_list}");
 }
+
+#[test]
+fn close_and_show_numeric_case_number_beats_internal_id() {
+    let dir = TestDir::new();
+    dir.ok_stdout(&["case", "add", "--number", "2", "--defendant", "Case A"]);
+    dir.ok_stdout(&["case", "add", "--number", "CR-B", "--defendant", "Case B"]);
+
+    let show = dir.ok_stdout(&["case", "show", "2"]);
+    assert!(show.contains("Case #1 — 2\n"), "{show}");
+    assert!(show.contains("Defendant: Case A"), "{show}");
+
+    let export = dir.ok_stdout(&["export", "2"]);
+    assert!(export.starts_with("DOCKET — 2\n"), "{export}");
+
+    assert_eq!(dir.ok_stdout(&["close", "2"]), "Closed case #1 (2)\n");
+    let open = dir.ok_stdout(&["case", "list", "--status", "open"]);
+    assert!(open.contains("CR-B"), "{open}");
+    assert!(!open.contains("Case A"), "{open}");
+}
